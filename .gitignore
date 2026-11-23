@@ -7,3 +7,5 @@ out/
 data/*.sqlite
 data/*.sqlite-shm
 data/*.sqlite-wal
+
+config.json

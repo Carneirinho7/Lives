@@ -1,0 +1,8 @@
+{
+  "poll_interval_seconds": 60,
+  "open_browser_on_live": false,
+  "channels": [
+    {"platform": "twitch", "channel": "canal_twitch"},
+    {"platform": "kick", "channel": "canal_kick"}
+  ]
+}
