@@ -6,6 +6,7 @@ import { PlayerEmbed } from "@/frontend/components/player-embed";
 import { createClient } from "@/frontend/lib/supabase/client";
 
 type DashboardData = { user: User; streams: Stream[] };
+type LiveState = "live" | "offline";
 
 async function readApiJson(response: Response): Promise<unknown> {
   const body = await response.text();
@@ -43,6 +44,7 @@ export default function Dashboard() {
   const [adminSetupToken, setAdminSetupToken] = useState("");
   const [adminSetupError, setAdminSetupError] = useState("");
   const [adminSetupBusy, setAdminSetupBusy] = useState(false);
+  const [liveStatuses, setLiveStatuses] = useState<Record<string, LiveState>>({});
 
   useEffect(() => {
     try {
@@ -80,6 +82,29 @@ export default function Dashboard() {
       .catch((error: unknown) => setNotice(error instanceof Error ? error.message : "Não foi possível carregar as lives."))
       .finally(() => setDashboardLoading(false));
   }, []);
+
+  useEffect(() => {
+    const channels = [...(data?.streams ?? []), ...customStreams];
+    if (!channels.length) return;
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const response = await fetch("/api/live-status", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channels: channels.map(({ id, channelName, platform }) => ({ id, channelName, platform })) }),
+        });
+        if (!response.ok) return;
+        const payload = await response.json() as { statuses?: Record<string, LiveState> };
+        if (!cancelled && payload.statuses) setLiveStatuses(payload.statuses);
+      } catch {
+        // Falha temporária de rede mantém o último status conhecido.
+      }
+    };
+    void refresh();
+    const interval = window.setInterval(refresh, 60_000);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [data?.streams, customStreams]);
 
   const removeStream = useCallback((stream: Stream) => {
     setRemovedIds((current) => {
@@ -208,7 +233,7 @@ export default function Dashboard() {
     !removedIds.includes(stream.id) &&
     (activeFilter === "Todas" || stream.category === activeFilter) &&
     `${stream.channelName} ${stream.category} ${stream.title}`.toLowerCase().includes(query.toLowerCase()),
-  );
+  ).sort((a, b) => Number(liveStatuses[b.id] === "live") - Number(liveStatuses[a.id] === "live"));
 
   return (
     <main className="app-shell">
@@ -246,6 +271,7 @@ export default function Dashboard() {
             <div className="card-info">
               <div className={`platform-icon platform-${stream.platform}`}>{stream.platform === "twitch" ? "▣" : "K"}</div>
               <div className="stream-copy"><div className="stream-title">{stream.title}</div><div className="stream-meta">{stream.channelName} <span>·</span> {stream.category}</div></div>
+              {liveStatuses[stream.id] === "live" && <span className="live-badge"><span />AO VIVO</span>}
               {data?.user.role === "admin" && <button className="remove-live" onClick={() => removeStream(stream)} aria-label={`Remover live de ${stream.channelName}`} title="Remover live"><span aria-hidden="true">×</span><span className="remove-label">Remover</span></button>}
             </div>
             <div className="card-footer"><span>Pontos verificados no canal</span><a className="platform-open-link" href={`https://${stream.platform === "twitch" ? "www.twitch.tv" : "kick.com"}/${encodeURIComponent(stream.channelName)}`} target="_blank" rel="noopener noreferrer">Assistir na {stream.platform === "twitch" ? "Twitch" : "Kick"} ↗</a></div>
